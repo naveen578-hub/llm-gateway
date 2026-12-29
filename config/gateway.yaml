@@ -1,0 +1,70 @@
+# ${VAR} and ${VAR:-default} are read from the environment.
+redis_url: ${REDIS_URL:-redis://localhost:6379/0}
+
+# Applied when a caller sets no limit. Claude's thinking counts towards it too.
+default_max_tokens: 8000
+
+breaker:
+  failure_threshold: 3 # consecutive failures before a target is skipped
+  cooldown_s: 30 # then one probe request is let through
+
+# A hosted provider with no API key is skipped, so any subset works.
+providers:
+  anthropic:
+    kind: anthropic
+    api_key: ${ANTHROPIC_API_KEY}
+  openai:
+    kind: openai
+    api_key: ${OPENAI_API_KEY}
+    base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  ollama:
+    kind: ollama
+    base_url: ${OLLAMA_BASE_URL:-http://localhost:11434/v1}
+
+# Callers ask for a route name; targets are tried top to bottom.
+# Prices are USD per million tokens, checked 2026-12-28. Update them when
+# providers do, because budgets are only as accurate as these numbers.
+#   https://platform.claude.com/docs/en/about-claude/pricing
+#   https://developers.openai.com/api/docs/pricing
+# One flat price per target: rates that rise for very long prompts (over 100K
+# tokens on Haiku 5.5, over 272K on GPT-6) are not modelled.
+routes:
+  smart:
+    targets:
+      - provider: anthropic
+        model: claude-opus-5-6
+        price: { input: 4.00, output: 20.00, cached_input: 0.20 }
+        params: { output_config: { effort: medium } }
+      - provider: openai
+        model: gpt-6.2-sol
+        price: { input: 2.00, output: 10.00, cached_input: 0.10 }
+      - provider: ollama
+        model: ${OLLAMA_MODEL:-llama3.2}
+  fast:
+    targets:
+      - provider: openai
+        model: gpt-6-luna
+        price: { input: 0.10, output: 0.50, cached_input: 0.01 }
+      - provider: anthropic
+        model: claude-haiku-5-5
+        price: { input: 0.10, output: 0.50 }
+        params: { output_config: { effort: low } }
+      - provider: ollama
+        model: ${OLLAMA_MODEL:-llama3.2}
+  local:
+    targets:
+      - provider: ollama
+        model: ${OLLAMA_MODEL:-llama3.2}
+
+teams:
+  research:
+    api_key: ${TEAM_RESEARCH_KEY}
+    monthly_budget_usd: 200
+    requests_per_minute: 120
+    tokens_per_minute: 400000
+  support:
+    api_key: ${TEAM_SUPPORT_KEY}
+    monthly_budget_usd: 25
+    requests_per_minute: 60
+    tokens_per_minute: 100000
+    models: [fast, local]
